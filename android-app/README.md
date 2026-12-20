@@ -1,10 +1,11 @@
 # Multi Account
 
-Projeto Android nativo em Kotlin com quatro WebViews simultâneos. A visualização
-principal mostra os quatro espaços em uma grade 2×2; o botão de visualização
-também permite abrir uma instância por vez em quatro abas horizontais, com
+Projeto Android nativo em Kotlin com seis WebViews simultâneos. A visualização
+principal mostra seis espaços em uma grade de duas colunas: os quatro primeiros ocupam a tela e os outros dois
+ficam logo abaixo (arraste para baixo para vê-los); o botão de visualização
+também permite abrir uma instância por vez em seis abas horizontais, com
 deslize para trocar de instância. Cada espaço usa um perfil nomeado diferente do AndroidX WebKit:
-`webview1`, `webview2`, `webview3` e `webview4`.
+`webview1` a `webview6`.
 
 ## Isolamento de sessão
 

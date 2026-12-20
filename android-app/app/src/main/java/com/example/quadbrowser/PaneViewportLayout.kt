@@ -44,6 +44,7 @@ class PaneViewportLayout @JvmOverloads constructor(
     private var downX = 0f
     private var downY = 0f
     private var isDragging = false
+    private var handedOffToGrid = false
 
     /** Return true to temporarily disable panning (e.g. while editing auto-click markers). */
     var isPanBlocked: (() -> Boolean)? = null
@@ -94,6 +95,28 @@ class PaneViewportLayout @JvmOverloads constructor(
         child.translationY = 0f
     }
 
+    private fun scrollingGrid(): EqualPaneGridLayout? {
+        var ancestor = parent
+        while (ancestor != null) {
+            if (ancestor is EqualPaneGridLayout) return ancestor
+            ancestor = ancestor.parent
+        }
+        return null
+    }
+
+    /**
+     * With more than 4 panes the grid scrolls vertically. A vertical drag that
+     * the page itself can't use (it can't scroll further that way) is handed
+     * to the grid so the extra rows can be reached by dragging anywhere on a
+     * pane. Gestures the page can handle stay with the page, exactly as before.
+     */
+    private fun shouldHandOffToGrid(webView: WebView, dx: Float, dy: Float): Boolean {
+        if (abs(dy) <= abs(dx)) return false
+        val direction = if (dy < 0) 1 else -1
+        val grid = scrollingGrid() ?: return false
+        return grid.canScrollVertically(direction) && !webView.canScrollVertically(direction)
+    }
+
     private fun canPan(): Boolean {
         if (!panEnabled) return false
         if (isPanBlocked?.invoke() == true) return false
@@ -118,6 +141,7 @@ class PaneViewportLayout @JvmOverloads constructor(
                 downX = ev.x
                 downY = ev.y
                 isDragging = false
+                handedOffToGrid = false
                 // Forward DOWN immediately and unconditionally: a plain tap
                 // still needs the WebView to see a normal DOWN/UP pair to
                 // register as a click. Whether this turns into a drag is
@@ -126,21 +150,30 @@ class PaneViewportLayout @JvmOverloads constructor(
                 forwardSynthetic(webView, ev, MotionEvent.ACTION_DOWN, ev.x, ev.y)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!isDragging && ev.pointerCount == 1 &&
+                if (!isDragging && !handedOffToGrid && ev.pointerCount == 1 &&
                     (abs(ev.x - downX) > touchSlop || abs(ev.y - downY) > touchSlop)
                 ) {
-                    isDragging = true
-                    parent?.requestDisallowInterceptTouchEvent(true)
+                    if (shouldHandOffToGrid(webView, ev.x - downX, ev.y - downY)) {
+                        // Let the grid's own scrolling take over: cancel the
+                        // page's gesture and do NOT block parent interception.
+                        handedOffToGrid = true
+                        forwardSynthetic(webView, ev, MotionEvent.ACTION_CANCEL, ev.x, ev.y)
+                    } else {
+                        isDragging = true
+                        parent?.requestDisallowInterceptTouchEvent(true)
+                    }
                 }
-                forwardSynthetic(webView, ev, MotionEvent.ACTION_MOVE, ev.x, ev.y)
+                if (!handedOffToGrid) forwardSynthetic(webView, ev, MotionEvent.ACTION_MOVE, ev.x, ev.y)
             }
             MotionEvent.ACTION_UP -> {
-                forwardSynthetic(webView, ev, MotionEvent.ACTION_UP, ev.x, ev.y)
+                if (!handedOffToGrid) forwardSynthetic(webView, ev, MotionEvent.ACTION_UP, ev.x, ev.y)
                 isDragging = false
+                handedOffToGrid = false
             }
             MotionEvent.ACTION_CANCEL -> {
-                forwardSynthetic(webView, ev, MotionEvent.ACTION_CANCEL, ev.x, ev.y)
+                if (!handedOffToGrid) forwardSynthetic(webView, ev, MotionEvent.ACTION_CANCEL, ev.x, ev.y)
                 isDragging = false
+                handedOffToGrid = false
             }
         }
         return true

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Multi Account</string>
-    <string name="app_subtitle">Quatro contas independentes em um só painel</string>
+    <string name="app_subtitle">Seis contas independentes em um só painel</string>
     <string name="address_hint">Digite um site ou faça uma busca</string>
     <string name="navigate">Abrir endereço neste espaço</string>
     <string name="navigate_pane">Navegar no espaço %1$d</string>
@@ -53,7 +53,7 @@
     <string name="webview_description">Navegador %1$d</string>
     <string name="page_load_error">Não foi possível carregar a página: %1$s</string>
     <string name="renderer_recovered">A instância %1$d foi recuperada. Abra novamente para retomar a página.</string>
-    <string name="multi_profile_unavailable">Este dispositivo precisa de uma versão atualizada do Android System WebView para manter os quatro espaços isolados.</string>
+    <string name="multi_profile_unavailable">Este dispositivo precisa de uma versão atualizada do Android System WebView para manter os seis espaços isolados.</string>
     <string name="open_auto_clicker">Abrir auto clicker</string>
       <string name="stop_auto_clicker">Parar auto clicker</string>
       <string name="auto_clicker_title">Auto clicker</string>
@@ -151,28 +151,4 @@
     <string name="energy_saver_status">%1$d instâncias continuam funcionando</string>
     <string name="energy_saver_status_placeholder">As instâncias continuam funcionando</string>
     <string name="energy_saver_exit">Mostrar instâncias</string>
-    <string name="settings_button_description">Configurações e atualização</string>
-    <string name="settings_dialog_title">Multi Account</string>
-    <string name="settings_version">versão %1$s</string>
-    <string name="settings_check_update">Verificar atualização</string>
-    <string name="settings_whats_new">O que mudou</string>
-    <string name="update_searching">Procurando atualização…</string>
-    <string name="update_up_to_date">Você já está na versão mais nova.</string>
-    <string name="update_no_internet">Sem internet. Tente de novo mais tarde.</string>
-    <string name="update_error">Não foi possível verificar a atualização agora.</string>
-    <string name="update_available_title">Nova versão disponível</string>
-    <string name="update_available_message">A versão %1$s está pronta para baixar (você está na %2$s). Seus dados são mantidos.</string>
-    <string name="update_action">Atualizar</string>
-    <string name="update_later">Depois</string>
-    <string name="update_downloading">Baixando atualização…</string>
-    <string name="update_download_failed">Falha ao baixar a atualização. Tente de novo.</string>
-    <string name="update_permission_title">Permitir instalação</string>
-    <string name="update_permission_message">Para instalar a atualização, o Android precisa liberar \"Instalar apps desconhecidos\" para o Multi Account. Toque em Abrir configurações, ative a opção e volte para tentar de novo.</string>
-    <string name="update_permission_open">Abrir configurações</string>
-    <string name="whats_new_title">O que mudou</string>
-    <string name="whats_new_ok">Entendi</string>
-    <string name="mini_window_button_description">Janela flutuante mini</string>
-    <string name="mini_window_permission">Permita \"Sobrepor a outros apps\" para o Multi Account e toque no botão de novo.</string>
-    <string name="mini_window_no_pane">Abra uma instância para usar a janela mini.</string>
-    <string name="mini_window_failed">Não foi possível abrir a janela mini.</string>
 </resources>

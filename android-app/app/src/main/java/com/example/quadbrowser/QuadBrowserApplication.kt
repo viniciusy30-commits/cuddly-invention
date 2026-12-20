@@ -10,7 +10,7 @@ import java.io.StringWriter
 /**
  * WebView.setDataDirectorySuffix() is process-wide. It must be called once,
  * before the first WebView is created. Per-pane isolation is provided by the
- * four AndroidX WebKit multi-profile names in MainActivity.
+ * six AndroidX WebKit multi-profile names in MainActivity.
  */
 class QuadBrowserApplication : Application() {
     override fun onCreate() {

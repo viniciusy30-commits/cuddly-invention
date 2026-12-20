@@ -72,10 +72,10 @@ class MainActivity : AppCompatActivity() {
             // active. Avoid waking the main thread and touching all four renderers
             // every keep-alive tick during normal foreground use.
             if (activity.isActivityVisible) return
-            // resumeTimers() is process-wide (it covers every WebView of the
-            // app), so one call is enough; calling it once per pane only
-            // repeated the same work.
-            if (activity.panes.any { it.isOpen }) activity.panes.first().webView.resumeTimers()
+            activity.panes
+                .asSequence()
+                .filter { it.isOpen }
+                .forEach { it.webView.resumeTimers() }
         }
 
         const val FULLSCREEN_PANE_KEY = "fullscreen_pane_index"
@@ -97,10 +97,6 @@ class MainActivity : AppCompatActivity() {
         const val GOOGLE_ACCOUNT_PERMISSION_REQUEST = 2302
         const val NOTIFICATION_PERMISSION_REQUEST = 4101
         const val MOBILE_VIEWPORT_WIDTH = 390
-        // Phones with 90/120 Hz screens make four live WebViews render and
-        // run requestAnimationFrame up to twice as often. 60 Hz is smooth
-        // enough and is the biggest single source of heat/battery drain.
-        const val MAX_REFRESH_RATE_HZ = 60f
     }
 
     private data class ClickPoint(var x: Float, var y: Float, var intervalMs: Long = 1000L)
@@ -150,7 +146,6 @@ class MainActivity : AppCompatActivity() {
         // surface, then projected into the current grid/PiP WebView bounds.
         var autoClickReferenceWidth: Float = 0f,
         var autoClickReferenceHeight: Float = 0f,
-        var zoomApplyRunnable: Runnable? = null,
     )
 
     private val panes = mutableListOf<BrowserPane>()
@@ -165,8 +160,8 @@ class MainActivity : AppCompatActivity() {
     private var fullscreenPaneIndex: Int? = null
     private lateinit var energySaverOverlay: FrameLayout
     private var isEnergySaverEnabled = false
-    private var paneOrder = mutableListOf(0, 1, 2, 3)
-    private val defaultPaneNames = (1..4).map { "Instância $it" }
+    private var paneOrder = mutableListOf(0, 1, 2, 3, 4, 5)
+    private val defaultPaneNames = (1..6).map { "Instância $it" }
     private val paneColorOptions = listOf(
         "#5869DD", "#D94F66", "#00A896", "#F0A202", "#7B61FF",
         "#2E9E5B", "#DD7A2E", "#3F8FDD", "#C94FAE", "#8C8C3B",
@@ -209,16 +204,9 @@ class MainActivity : AppCompatActivity() {
     private val accessCountdownRunnable = object : Runnable {
         override fun run() {
             updateAccessTimeRemainingLabel()
-            // Tick every second only during the last minute (the label shows
-            // seconds and blinks there), so an expiry is still caught within
-            // one second. Before that the label changes once per minute, so
-            // waking the main thread every second was wasted work. Also stop
-            // ticking once access has expired/been revoked.
-            val remainingMs = (accessExpiresAtMillis ?: return) - System.currentTimeMillis()
-            if (remainingMs <= 0L) return
-            val delayMs = if (remainingMs <= 60_000L) 1_000L
-            else (remainingMs % 60_000L + 50L).coerceIn(1_000L, 60_000L)
-            accessCountdownHandler.postDelayed(this, delayMs)
+            // Tick every second so an expiry is caught (and the app is
+            // blocked) right when the plan time runs out, not up to 30s late.
+            accessCountdownHandler.postDelayed(this, 1_000L)
         }
     }
 
@@ -228,7 +216,6 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         activityRef = java.lang.ref.WeakReference(this)
         setContentView(R.layout.activity_main)
-        capRefreshRate()
         accessTimeRemainingLabel = findViewById(R.id.access_time_remaining)
         beginAccessGate()
         requestNotificationPermissionIfNeeded()
@@ -249,6 +236,8 @@ class MainActivity : AppCompatActivity() {
             findViewById(R.id.pager_dot_2),
             findViewById(R.id.pager_dot_3),
             findViewById(R.id.pager_dot_4),
+            findViewById(R.id.pager_dot_5),
+            findViewById(R.id.pager_dot_6),
         )
         pagerDots.forEachIndexed { index, dot ->
             dot.setOnClickListener { instancePager.setCurrentPage(index, true) }
@@ -291,16 +280,6 @@ class MainActivity : AppCompatActivity() {
         findViewById<ImageButton>(R.id.contact_button).setOnClickListener {
             showContactDialog()
         }
-        findViewById<ImageButton>(R.id.mini_window_button).setOnClickListener {
-            startMiniWindow()
-        }
-        findViewById<ImageButton>(R.id.background_button).setOnLongClickListener {
-            startMiniWindow()
-            true
-        }
-        findViewById<ImageButton>(R.id.settings_button).setOnClickListener {
-            showSettingsDialog()
-        }
         startContactRealtimeListener()
 
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
@@ -313,6 +292,8 @@ class MainActivity : AppCompatActivity() {
             PaneDefinition(R.id.pane_2, R.id.avatar_2, R.id.pane_title_2, R.id.pane_drag_handle_2, R.id.pane_subtitle_2, R.id.navigate_2, R.id.reload_2, R.id.fullscreen_2, R.id.auto_click_2, R.id.close_2, R.id.empty_state_2, R.id.reopen_2, R.id.pane_body_2, R.id.webview_2, "webview2"),
             PaneDefinition(R.id.pane_3, R.id.avatar_3, R.id.pane_title_3, R.id.pane_drag_handle_3, R.id.pane_subtitle_3, R.id.navigate_3, R.id.reload_3, R.id.fullscreen_3, R.id.auto_click_3, R.id.close_3, R.id.empty_state_3, R.id.reopen_3, R.id.pane_body_3, R.id.webview_3, "webview3"),
             PaneDefinition(R.id.pane_4, R.id.avatar_4, R.id.pane_title_4, R.id.pane_drag_handle_4, R.id.pane_subtitle_4, R.id.navigate_4, R.id.reload_4, R.id.fullscreen_4, R.id.auto_click_4, R.id.close_4, R.id.empty_state_4, R.id.reopen_4, R.id.pane_body_4, R.id.webview_4, "webview4"),
+            PaneDefinition(R.id.pane_5, R.id.avatar_5, R.id.pane_title_5, R.id.pane_drag_handle_5, R.id.pane_subtitle_5, R.id.navigate_5, R.id.reload_5, R.id.fullscreen_5, R.id.auto_click_5, R.id.close_5, R.id.empty_state_5, R.id.reopen_5, R.id.pane_body_5, R.id.webview_5, "webview5"),
+            PaneDefinition(R.id.pane_6, R.id.avatar_6, R.id.pane_title_6, R.id.pane_drag_handle_6, R.id.pane_subtitle_6, R.id.navigate_6, R.id.reload_6, R.id.fullscreen_6, R.id.auto_click_6, R.id.close_6, R.id.empty_state_6, R.id.reopen_6, R.id.pane_body_6, R.id.webview_6, "webview6"),
         )
 
         definitions.forEachIndexed { index, definition ->
@@ -567,6 +548,7 @@ class MainActivity : AppCompatActivity() {
                         startY = event.rawY
                         dragging = false
                         pendingTarget = -1
+                        touchedView.parent?.requestDisallowInterceptTouchEvent(true)
                         true
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -1032,39 +1014,27 @@ class MainActivity : AppCompatActivity() {
                 ),
             )
         }
-        instancePager.setCurrentPage(instancePager.currentPage.coerceIn(0, 3), false)
+        instancePager.setCurrentPage(instancePager.currentPage.coerceIn(0, (panes.size - 1).coerceAtLeast(0)), false)
         setPagerVisible(true)
         grid.visibility = View.GONE
         instancePager.requestLayout()
         instancePager.post { refreshPagerPaneThumbnails() }
     }
 
-    /** Asks the system to run this window at most at [MAX_REFRESH_RATE_HZ]. */
-    private fun capRefreshRate() {
-        val attrs = window.attributes
-        if (attrs.preferredRefreshRate == MAX_REFRESH_RATE_HZ) return
-        attrs.preferredRefreshRate = MAX_REFRESH_RATE_HZ
-        window.attributes = attrs
-    }
-
     private fun restoreDefaultPageViewport(view: WebView) {
         val script = """
             (function() {
                 var mobileWidth = $MOBILE_VIEWPORT_WIDTH;
-                var desired = 'width=' + mobileWidth + ', initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
-                var changed = false;
                 var meta = document.querySelector('meta[name="viewport"]');
                 if (!meta) {
                     meta = document.createElement('meta');
                     meta.name = 'viewport';
-                    if (document.head) document.head.appendChild(meta);
+                    document.head.appendChild(meta);
                 }
-                // Only touch the page (and fire 'resize', which makes heavy
-                // sites re-layout and redraw) when something really differs.
-                if (meta.getAttribute('content') !== desired) { meta.setAttribute('content', desired); changed = true; }
-                if (document.documentElement.style.minWidth) { document.documentElement.style.minWidth = ''; changed = true; }
-                if (document.body && document.body.style.minWidth) { document.body.style.minWidth = ''; changed = true; }
-                if (changed) window.dispatchEvent(new Event('resize'));
+                meta.setAttribute('content', 'width=' + mobileWidth + ', initial-scale=1.0, maximum-scale=1.0, user-scalable=no');
+                document.documentElement.style.minWidth = '';
+                if (document.body) document.body.style.minWidth = '';
+                window.dispatchEvent(new Event('resize'));
             })();
         """.trimIndent()
         view.evaluateJavascript(script, null)
@@ -1153,7 +1123,7 @@ class MainActivity : AppCompatActivity() {
         val heightRatio = hostHeight.toFloat() / referenceHeight.toFloat()
         val zoomPercent = (minOf(widthRatio, heightRatio) * 100f)
             .roundToInt()
-            .coerceIn(miniZoomFloor(), 100)
+            .coerceIn(10, 100)
         pane.gridScale = zoomPercent / 100f
         pane.webView.settings.useWideViewPort = true
         pane.webView.settings.loadWithOverviewMode = false
@@ -1681,6 +1651,7 @@ class MainActivity : AppCompatActivity() {
                   if (pane.isAutoClicking) return@setOnTouchListener false
                   when (event.actionMasked) {
                       MotionEvent.ACTION_DOWN -> {
+                          view.parent?.requestDisallowInterceptTouchEvent(true)
                           startRawX = event.rawX
                           startRawY = event.rawY
                           startViewX = view.x
@@ -1929,157 +1900,6 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
     private fun updateContactButtonVisibility(showingGrid: Boolean = !isPagerMode && fullscreenPaneIndex == null) {
         val button = findViewById<ImageButton>(R.id.contact_button)
         button.visibility = if (showingGrid && contactOptions.isNotEmpty()) View.VISIBLE else View.GONE
-        // Mesmo motivo do botão de contato: no modo "uma instância por aba" a barra
-        // de cima já está cheia com as bolinhas de troca, então só aparece na grade.
-        findViewById<ImageButton>(R.id.settings_button).visibility = if (showingGrid) View.VISIBLE else View.GONE
-        findViewById<ImageButton>(R.id.mini_window_button).visibility = if (showingGrid) View.VISIBLE else View.GONE
-    }
-
-    private var startupChecksDone = false
-
-    // ---- Janela flutuante mini -------------------------------------------
-    private var miniWindow: MiniWindowOverlay? = null
-    private var miniPaneIndices: List<Int> = emptyList()
-    private var miniFullscreenIndex: Int? = null
-    private val miniLayoutListeners = mutableListOf<Pair<BrowserPane, View.OnLayoutChangeListener>>()
-
-    private fun startMiniWindow() {
-        if (miniWindow != null) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !android.provider.Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, R.string.mini_window_permission, Toast.LENGTH_LONG).show()
-            try {
-                startActivity(
-                    Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")),
-                )
-            } catch (_: Exception) {
-            }
-            return
-        }
-        // As 4 instâncias vão juntas (grade 2x2): se alguma ficasse na tela do app em segundo plano,
-        // o Android a trataria como invisível e o jogo dela desconectaria.
-        val indices = paneOrder.filter { panes.getOrNull(it) != null }
-        if (indices.isEmpty() || panes.none { it.isOpen }) {
-            Toast.makeText(this, R.string.mini_window_no_pane, Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        // Tamanho de referência da tela cheia ANTES de mexer em qualquer coisa:
-        // cada célula usa a mesma proporção, e o zoom do WebView encolhe a página inteira para caber.
-        val (refWidth, refHeight) = thumbnailReferenceSize()
-        val aspect = refHeight.toFloat() / refWidth.toFloat()
-
-        val wasFullscreen = fullscreenPaneIndex
-        indices.forEach { index ->
-            val pane = panes[index]
-            (pane.container.parent as? ViewGroup)?.removeView(pane.container)
-        }
-        if (wasFullscreen != null) {
-            fullscreenPaneIndex = null
-            applyPaneLayout()
-        }
-        indices.forEach { index ->
-            val pane = panes[index]
-            (pane.container as? ViewGroup)?.getChildAt(0)?.visibility = View.GONE
-            pane.container.scaleX = 1f
-            pane.container.scaleY = 1f
-            pane.container.translationX = 0f
-            pane.container.translationY = 0f
-            pane.gridTransformApplied = false
-        }
-
-        val overlay = MiniWindowOverlay(
-            activity = this,
-            contents = indices.map { panes[it].container },
-            aspect = aspect,
-            onOpenApp = { bringAppToFront() },
-            onClose = { restoreFromMiniWindow() },
-        )
-        miniFullscreenIndex = wasFullscreen
-        miniPaneIndices = indices
-        if (!overlay.show()) {
-            miniFullscreenIndex = wasFullscreen
-            miniWindow = null
-            restorePanesFromMini()
-            Toast.makeText(this, R.string.mini_window_failed, Toast.LENGTH_LONG).show()
-            return
-        }
-        miniWindow = overlay
-
-        indices.forEach { index ->
-            val pane = panes[index]
-            val applyZoom = Runnable { applyGridWebViewViewport(pane) }
-            val listener = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-                if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
-                    // Debounce: enquanto arrasta o canto para redimensionar, só reaplica o zoom quando parar.
-                    pane.bodyViewportHost.removeCallbacks(applyZoom)
-                    pane.bodyViewportHost.postDelayed(applyZoom, 120L)
-                }
-            }
-            miniLayoutListeners += pane to listener
-            pane.bodyViewportHost.addOnLayoutChangeListener(listener)
-            pane.bodyViewportHost.post { applyGridWebViewViewport(pane) }
-        }
-
-        // O serviço em primeiro plano (iniciado em onPause) mantém o processo vivo com o app em segundo plano.
-        moveTaskToBack(true)
-    }
-
-    private fun bringAppToFront() {
-        val intent = Intent(this, MainActivity::class.java).addFlags(
-            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP,
-        )
-        try {
-            startActivity(intent)
-        } catch (error: Exception) {
-            Log.w("QuadBrowser", "Unable to bring app to front", error)
-        }
-    }
-
-    /** Fecha a janela mini e devolve as instâncias (mesmos WebViews, sem recarregar) para dentro do app. */
-    private fun restoreFromMiniWindow() {
-        val overlay = miniWindow ?: return
-        miniWindow = null
-        overlay.dismiss()
-        restorePanesFromMini()
-    }
-
-    private fun restorePanesFromMini() {
-        miniLayoutListeners.forEach { (pane, listener) -> pane.bodyViewportHost.removeOnLayoutChangeListener(listener) }
-        miniLayoutListeners.clear()
-        val indices = miniPaneIndices
-        miniPaneIndices = emptyList()
-        indices.forEach { index ->
-            val pane = panes.getOrNull(index) ?: return@forEach
-            (pane.container as? ViewGroup)?.getChildAt(0)?.visibility = View.VISIBLE
-            pane.gridTransformApplied = false
-            if (pane.container.parent == null) {
-                pane.thumbnailHost.addView(
-                    pane.container,
-                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-                )
-            }
-        }
-        miniFullscreenIndex?.takeIf { it in panes.indices && panes[it].isOpen }?.let { fullscreenPaneIndex = it }
-        miniFullscreenIndex = null
-        applyPaneLayout()
-        findViewById<View>(R.id.browser_content).post {
-            refreshGridPaneThumbnails()
-            refreshAutoClickEditors()
-        }
-    }
-
-    private fun showSettingsDialog() {
-        val labels = arrayOf(
-            getString(R.string.settings_check_update),
-            getString(R.string.settings_whats_new),
-        )
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.settings_dialog_title) + " · " + getString(R.string.settings_version, Updater.installedVersionName(this)))
-            .setItems(labels) { _, which ->
-                if (which == 0) Updater.manualCheck(this) else WhatsNew.showAll(this)
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
     }
 
     private fun showContactDialog() {
@@ -2175,7 +1995,6 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
     private fun appendDebugLog(message: String) {
         val timestamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
         debugLogMessages.add("[$timestamp] $message")
-        if (debugLogMessages.size > 200) debugLogMessages.removeAt(0)
 
         if (debugLogPanel == null) {
             val root = findViewById<FrameLayout>(android.R.id.content)
@@ -2251,12 +2070,6 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
     /** Called when access becomes valid (initial check, listener update, or extension). */
     private fun onAccessGranted(expiresAtMillis: Long?) {
         accessExpiresAtMillis = expiresAtMillis
-        if (!startupChecksDone) {
-            startupChecksDone = true
-            // "O que mudou" (1ª abertura após atualizar) e aviso automático de versão nova.
-            WhatsNew.showIfNew(this)
-            Updater.autoCheck(this)
-        }
         updateAccessTimeRemainingLabel()
         accessCountdownHandler.removeCallbacks(accessCountdownRunnable)
         accessCountdownHandler.post(accessCountdownRunnable)
@@ -2342,10 +2155,7 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
         } else {
             stopAccessCountdownBlink()
             accessTimeRemainingLabel.setTextColor(getColor(R.color.text_secondary))
-            val remainingText = "Acesso válido por mais " + formatTimeRemaining(remainingMs)
-            if (accessTimeRemainingLabel.text.toString() != remainingText) {
-                accessTimeRemainingLabel.text = remainingText
-            }
+            accessTimeRemainingLabel.text = "Acesso válido por mais " + formatTimeRemaining(remainingMs)
         }
     }
 
@@ -2609,24 +2419,15 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
      * how a 100%+ engine zoom was observed even though the grid asked for a
      * shrink).
      */
-    /** Zoom mínimo: 10% no app; bem menor na janela mini, onde as 4 instâncias ficam minúsculas. */
-    private fun miniZoomFloor(): Int = if (miniWindow != null) 3 else 10
-
     private fun applyForcedWebViewZoom(pane: BrowserPane, targetPercent: Int) {
-        val target = targetPercent.coerceIn(miniZoomFloor(), 100)
+        val target = targetPercent.coerceIn(10, 100)
         pane.webViewZoomPercent = target
-        // Cancel a still-pending application for this pane: only the latest
-        // target matters, so bursts of layout passes no longer queue up
-        // repeated zoom + resize work in the page.
-        pane.zoomApplyRunnable?.let { pane.webView.removeCallbacks(it) }
-        val webView = pane.webView
-        val apply = Runnable {
-            webView.setInitialScale(target)
-            webView.evaluateJavascript("window.dispatchEvent(new Event(\"resize\"));", null)
+        val apply = {
+            pane.webView.setInitialScale(target)
+            pane.webView.evaluateJavascript("window.dispatchEvent(new Event(\"resize\"));", null)
         }
-        pane.zoomApplyRunnable = apply
-        webView.post(apply)
-        webView.postDelayed(apply, 300L)
+        pane.webView.post(apply)
+        pane.webView.postDelayed(apply, 300L)
     }
 
     private fun configureWebView(webView: WebView, profileName: String, paneIndex: Int) {
@@ -2768,7 +2569,6 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
     override fun onStart() {
         super.onStart()
         isActivityVisible = true
-        if (miniWindow != null) restoreFromMiniWindow()
         if (!panes.any { it.isAutoClicking }) {
             stopService(Intent(this, AutoClickForegroundService::class.java))
         }
@@ -2777,7 +2577,6 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
     override fun onResume() {
           super.onResume()
           isActivityVisible = true
-          capRefreshRate()
           if (!panes.any { it.isAutoClicking }) {
               stopService(Intent(this, AutoClickForegroundService::class.java))
           }
@@ -2803,7 +2602,7 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
         // foreground service + notification is to keep these instances
         // genuinely running (not just alive-but-frozen), this is disabled
         // per-WebView rather than relying on the global default.
-        panes.firstOrNull()?.webView?.resumeTimers()
+        panes.forEach { it.webView.resumeTimers() }
         super.onPause()
     }
 
@@ -2816,26 +2615,26 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
         isActivityVisible = false
         persistAllPaneState()
         if (!isChangingConfigurations && !isFinishing) startBackgroundServiceForCurrentState()
-        panes.firstOrNull()?.webView?.resumeTimers()
+        panes.forEach { it.webView.resumeTimers() }
         super.onStop()
     }
 
     private fun loadPaneOrder(savedInstanceState: Bundle?): MutableList<Int> {
-        // panes.size is always 4 — the leftover ".coerceAtLeast(8)" here was
-        // from an earlier 8-instance experiment that was reverted elsewhere,
-        // but this line still built an 8-item default order. Any device that
-        // fell back to it ended up with a paneOrder containing indices 4-7,
-        // which don't correspond to any real pane — the drag-to-reorder
-        // code would then crash (index out of bounds) the moment it tried
-        // to look up one of those phantom positions.
         val defaultOrder = (0 until panes.size).toList()
         val expected = (0 until panes.size).toSet()
         val saved = savedInstanceState?.getIntArray(PANE_ORDER_KEY)?.toList()
         val stored = getSharedPreferences(SETTINGS_PREFS, MODE_PRIVATE).getString(PANE_ORDER_KEY, null)
             ?.split(",")?.mapNotNull { it.toIntOrNull() }
         val candidate = saved ?: stored ?: defaultOrder
-        return if (candidate.size == panes.size && candidate.toSet() == expected) candidate.toMutableList()
-        else defaultOrder.toMutableList()
+        // Orders saved by the older 4-instance version are still valid: keep
+        // the user's arrangement and append the new instances at the end.
+        val isValidPrefix = candidate.isNotEmpty() &&
+            candidate.size <= panes.size &&
+            candidate.all { it in expected } &&
+            candidate.toSet().size == candidate.size
+        if (!isValidPrefix) return defaultOrder.toMutableList()
+        val merged = candidate + defaultOrder.filter { it !in candidate }
+        return merged.toMutableList()
     }
 
     private fun persistPaneOrder() {
@@ -2855,8 +2654,6 @@ row.addView(compactAction("P", R.string.auto_clicker_presets) { showPresetDialog
         accessListenerRegistration?.remove()
         contactListenerRegistration?.remove()
         accessCountdownHandler.removeCallbacks(accessCountdownRunnable)
-        miniWindow?.dismiss()
-        miniWindow = null
         persistAllPaneState()
         if (!isChangingConfigurations) panes.forEach { it.webView.stopLoading(); it.webView.destroy() }
         panes.clear()

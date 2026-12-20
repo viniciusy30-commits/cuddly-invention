@@ -65,16 +65,8 @@ package com.example.quadbrowser
             val pageWidth = measuredWidth
             val pageHeight = measuredHeight
             for (index in 0 until childCount) {
-                val pageLeft = (index - currentPage) * pageWidth // pageOffset is applied via translationX
+                val pageLeft = ((index - currentPage) * pageWidth + pageOffset).roundToInt()
                 getChildAt(index).layout(pageLeft, 0, pageLeft + pageWidth, pageHeight)
-            }
-            applyPageOffset()
-        }
-
-        /** Moves the pages with a cheap translation instead of a full layout pass per frame. */
-        private fun applyPageOffset() {
-            for (index in 0 until childCount) {
-                getChildAt(index).translationX = pageOffset
             }
         }
 
@@ -85,7 +77,7 @@ package com.example.quadbrowser
          */
         fun previewDragOffset(offsetPx: Float) {
             pageOffset = offsetPx.coerceIn(-width.toFloat(), width.toFloat())
-            applyPageOffset()
+            requestLayout()
         }
 
         /** Called when the toolbar drag ends, to settle on the nearest page. */
@@ -105,7 +97,7 @@ package com.example.quadbrowser
                 duration = 180L
                 addUpdateListener {
                     pageOffset = it.animatedValue as Float
-                    applyPageOffset()
+                    requestLayout()
                 }
                 addListener(object : AnimatorListenerAdapter() {
                     override fun onAnimationEnd(animation: Animator) {
